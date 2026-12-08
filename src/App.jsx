@@ -16,6 +16,8 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 export default function App() {
   const [graphHistory, dispatchGraph] = useReducer((state, action) => {
     if (action.type === 'commit') return commitGraphHistory(state, action.graph)
+    if (action.type === 'replace-present') return { ...state, present: action.graph }
+    if (action.type === 'commit-from') return { past: [...state.past.slice(-49), action.previous], present: action.graph, future: [] }
     if (action.type === 'undo') return undoGraphHistory(state)
     if (action.type === 'redo') return redoGraphHistory(state)
     return state
@@ -106,18 +108,18 @@ export default function App() {
   }, [deleteNodes, selectedId, selectedIds])
 
   const move = useCallback((id, x, y) => {
-    // Keep drag frames live; finishMoveGesture stores this pre-drag state once on pointer-up.
-    if (!activeGestureSnapshot.current) activeGestureSnapshot.current = { nodes: nodesRef.current, edges: edgesRef.current }
+    // Keep high-frequency drag frames live and defer the history entry until pointer-up.
+    if (!moveBeforeSnapshot.current) moveBeforeSnapshot.current = { nodes: nodesRef.current, edges: edgesRef.current }
     const nextNodes = nodesRef.current.map((node) => node.id === id ? { ...node, x, y } : node)
     nodesRef.current = nextNodes
-    setNodes(nextNodes)
+    dispatchGraph({ type: 'replace-present', graph: { nodes: nextNodes, edges: edgesRef.current } })
   }, [])
 
   const finishMoveGesture = useCallback(() => {
-    if (!activeGestureSnapshot.current) return
-    pushSnapshot(activeGestureSnapshot.current)
-    activeGestureSnapshot.current = null
-  }, [pushSnapshot])
+    if (!moveBeforeSnapshot.current) return
+    dispatchGraph({ type: 'commit-from', previous: moveBeforeSnapshot.current, graph: { nodes: nodesRef.current, edges: edgesRef.current } })
+    moveBeforeSnapshot.current = null
+  }, [])
 
   const addNode = useCallback(({ category, title, position, preview = false }) => {
     if (preview) return
@@ -210,7 +212,7 @@ export default function App() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      <TopBar warnings={warnings} errors={errors} onUndo={undo} onRedo={redo} canUndo={history.length > 0} canRedo={future.length > 0} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
+      <TopBar warnings={warnings} errors={errors} onUndo={undo} onRedo={redo} canUndo={graphHistory.past.length > 0} canRedo={graphHistory.future.length > 0} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
       <div className="flex min-h-0 flex-1">
         <LeftPanel width={leftWidth} onAddNode={addNode} onDragNode={setDraggedNode} />
         <ResizeHandle label="Resize node library" onResize={(delta, reset) => setLeftWidth(reset ? 264 : clamp(leftWidth + delta, 200, 420))} />

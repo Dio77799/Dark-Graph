@@ -95,6 +95,7 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
       type: 'move-selected',
       sx: event.clientX,
       sy: event.clientY,
+      moved: false,
       nodes: nodes.filter((item) => group.includes(item.id)).map((item) => ({ id: item.id, x: item.x, y: item.y })),
     }
     ref.current.setPointerCapture(event.pointerId)
@@ -137,6 +138,7 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
       }).map((node) => node.id)
       onSelectMany?.(selected)
     } else if (currentDrag.type === 'move-selected') {
+      if (Math.abs(dx) + Math.abs(dy) > 2) currentDrag.moved = true
       currentDrag.nodes.forEach((node) => onMove(node.id, node.x + dx / view.k, node.y + dy / view.k))
     }
   }
@@ -226,7 +228,7 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   const previewColor = connectionPreview ? PORT_TYPES[connectionPreview.type]?.color || '#a78bfa' : '#a78bfa'
 
   return (
-    <div ref={ref} className={`relative h-full w-full overflow-hidden ${dropPreview ? 'cursor-copy' : connectionPreview ? 'cursor-crosshair' : drag.current?.type === 'move-selected' ? 'cursor-grabbing' : 'cursor-default'}`} onPointerDown={down} onPointerMove={move} onPointerUp={(event) => { if (connection.current) finishConnection(event); if (drag.current?.type === 'move-selected') onMoveEnd?.(); drag.current = null; setSelectionRect(null) }} onPointerCancel={() => { connection.current = null; if (drag.current?.type === 'move-selected') onMoveEnd?.(); drag.current = null; setConnectionPreview(null); setPendingConnection(null); setSelectionRect(null) }} onDragOver={updateDropPreview} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDropPreview(null) }} onDrop={dropNode} onContextMenu={openContextMenu}>
+    <div ref={ref} className={`relative h-full w-full overflow-hidden ${dropPreview ? 'cursor-copy' : connectionPreview ? 'cursor-crosshair' : drag.current?.type === 'move-selected' ? 'cursor-grabbing' : 'cursor-default'}`} onPointerDown={down} onPointerMove={move} onPointerUp={(event) => { if (connection.current) finishConnection(event); if (drag.current?.type === 'move-selected' && drag.current.moved) onMoveEnd?.(); drag.current = null; setSelectionRect(null) }} onPointerCancel={() => { connection.current = null; if (drag.current?.type === 'move-selected' && drag.current.moved) onMoveEnd?.(); drag.current = null; setConnectionPreview(null); setPendingConnection(null); setSelectionRect(null) }} onDragOver={updateDropPreview} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDropPreview(null) }} onDrop={dropNode} onContextMenu={openContextMenu}>
       <div className="pointer-events-none absolute inset-0" style={{ backgroundImage: 'radial-gradient(rgba(255,255,255,0.13) 1px, transparent 1.2px)', backgroundSize: `${gridGap}px ${gridGap}px`, backgroundPosition: `${view.x}px ${view.y}px` }} />
       <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <Cables nodes={nodes} edges={edges} selectedId={selectedId} />
