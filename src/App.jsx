@@ -34,48 +34,25 @@ export default function App() {
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [draggedNode, setDraggedNode] = useState(null)
 
-  // Refs let undo/redo and keyboard listeners always read the latest committed graph.
+  // Reducer snapshots make Undo/Redo atomic across the nodes and connections graph.
   useEffect(() => { nodesRef.current = nodes }, [nodes])
   useEffect(() => { edgesRef.current = edges }, [edges])
 
-  const pushSnapshot = useCallback((snapshot = { nodes: nodesRef.current, edges: edgesRef.current }) => {
-    setHistory((current) => [...current.slice(-49), snapshot])
-    setFuture([])
-  }, [])
-
   const commitGraph = useCallback((nextNodes, nextEdges = edgesRef.current) => {
-    // Snapshot refs so multiple graph edits between renders remain undoable in order.
-    pushSnapshot({ nodes: nodesRef.current, edges: edgesRef.current })
     nodesRef.current = nextNodes
     edgesRef.current = nextEdges
-    setFuture([])
-    setNodes(nextNodes)
-    setEdges(nextEdges)
-  }, [pushSnapshot])
+    dispatchGraph({ type: 'commit', graph: { nodes: nextNodes, edges: nextEdges } })
+  }, [])
 
   const undo = useCallback(() => {
-    if (!history.length) return
-    const previous = history[history.length - 1]
-    setFuture((current) => [{ nodes: nodesRef.current, edges: edgesRef.current }, ...current].slice(0, 50))
-    activeGestureSnapshot.current = null
-    nodesRef.current = previous.nodes
-    edgesRef.current = previous.edges
-    setNodes(previous.nodes)
-    setEdges(previous.edges)
-    setHistory((current) => current.slice(0, -1))
-  }, [history])
+    moveBeforeSnapshot.current = null
+    dispatchGraph({ type: 'undo' })
+  }, [])
 
   const redo = useCallback(() => {
-    if (!future.length) return
-    const next = future[0]
-    setHistory((current) => [...current, { nodes: nodesRef.current, edges: edgesRef.current }].slice(-50))
-    activeGestureSnapshot.current = null
-    nodesRef.current = next.nodes
-    edgesRef.current = next.edges
-    setNodes(next.nodes)
-    setEdges(next.edges)
-    setFuture((current) => current.slice(1))
-  }, [future])
+    moveBeforeSnapshot.current = null
+    dispatchGraph({ type: 'redo' })
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event) => {
