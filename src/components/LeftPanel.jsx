@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
-import { Search, ChevronRight, Plus, Box, Grip, Network, ShieldCheck, Database, HardDrive, Server, ArrowLeftRight, Boxes } from 'lucide-react'
+import { Search, ChevronRight, Plus, X, Box, Grip, Network, ShieldCheck, Database, HardDrive, Server, ArrowLeftRight, Boxes } from 'lucide-react'
 import { CATEGORIES } from '../lib/theme'
 import { catalog } from '../data/graph'
 
@@ -8,6 +8,7 @@ const iconByCategory = { container: Box, networking: Network, security: ShieldCh
 
 export default function LeftPanel({ width = 264, onAddNode, onDragNode }) {
   const [q, setQ] = useState('')
+  const searchInput = useRef(null)
   const [closed, setClosed] = useState({})
   const filtered = useMemo(() => Object.entries(CATEGORIES).map(([key, category]) => ({
     key,
@@ -27,8 +28,10 @@ export default function LeftPanel({ width = 264, onAddNode, onDragNode }) {
       <div className="p-3">
         <label className="flex items-center gap-2 rounded-md bg-black/40 px-2.5 py-2 ring-1 ring-white/10 focus-within:ring-[#8b7cf6]">
           <Search size={14} className="text-[#5f5f6b]" />
-          <input aria-label="Search node library" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search nodes" className="w-full bg-transparent text-[12.5px] outline-none placeholder:text-[#5f5f6b]" />
-          <kbd className="font-code rounded bg-white/10 px-1.5 text-[10px] text-[#9a9aa6]">Ctrl K</kbd>
+          <input ref={searchInput} aria-label="Search node library" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Search nodes" className="w-full bg-transparent text-[12.5px] outline-none placeholder:text-[#5f5f6b]" />
+          <button type="button" aria-label="Clear search" title="Clear search" onClick={() => { setQ(''); searchInput.current?.focus() }} className={`rounded p-1 text-[#9a9aa6] transition-colors hover:bg-white/10 hover:text-white ${q ? 'visible' : 'invisible'}`}>
+            <X size={13} />
+          </button>
         </label>
       </div>
 

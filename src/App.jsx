@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, ShieldCheck, Bot, X } from 'lucide-react'
 import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
@@ -15,7 +15,10 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 export default function App() {
   const [nodes, setNodes] = useState(initialNodes)
   const [edges, setEdges] = useState(initialEdges)
+  const [history, setHistory] = useState([])
+  const [future, setFuture] = useState([])
   const [selectedId, setSelectedId] = useState(null)
+  const [selectedIds, setSelectedIds] = useState([])
   const [view, setView] = useState({ x: 30, y: 20, k: 0.9 })
   const [bottomHeight, setBottomHeight] = useState(260)
   const [leftWidth, setLeftWidth] = useState(264)
@@ -24,8 +27,92 @@ export default function App() {
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [draggedNode, setDraggedNode] = useState(null)
 
+  const commitGraph = useCallback((nextNodes, nextEdges = edges) => {
+    // Store snapshots so Undo/Redo restores both nodes and their connections together.
+    setHistory((current) => [...current.slice(-49), { nodes, edges }])
+    setFuture([])
+    setNodes(nextNodes)
+    setEdges(nextEdges)
+  }, [edges, nodes])
+
+  const undo = useCallback(() => {
+    setHistory((current) => {
+      if (!current.length) return current
+      const previous = current[current.length - 1]
+      setFuture((redoStack) => [{ nodes, edges }, ...redoStack].slice(0, 50))
+      setNodes(previous.nodes)
+      setEdges(previous.edges)
+      return current.slice(0, -1)
+    })
+  }, [edges, nodes])
+
+  const redo = useCallback(() => {
+    setFuture((current) => {
+      if (!current.length) return current
+      const next = current[0]
+      setHistory((undoStack) => [...undoStack, { nodes, edges }].slice(-50))
+      setNodes(next.nodes)
+      setEdges(next.edges)
+      return current.slice(1)
+    })
+  }, [edges, nodes])
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      const key = event.key.toLowerCase()
+      if (key === 'z' && event.shiftKey) {
+        event.preventDefault()
+        redo()
+      } else if (key === 'z') {
+        event.preventDefault()
+        undo()
+      } else if (key === 'y') {
+        event.preventDefault()
+        redo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [redo, undo])
+
+  // Keep the primary selection and multi-selection in sync for inspector and canvas actions.
+  const selectMany = useCallback((ids) => {
+    setSelectedIds(ids)
+    setSelectedId(ids.at(-1) ?? null)
+  }, [])
+
+  const deleteNodes = useCallback((ids) => {
+    const removed = new Set(ids)
+    const nextNodes = nodes.filter((node) => !removed.has(node.id))
+    const nextEdges = edges.filter((edge) => !removed.has(edge.from[0]) && !removed.has(edge.to[0]))
+    commitGraph(nextNodes, nextEdges)
+    setSelectedIds((current) => current.filter((id) => !removed.has(id)))
+    setSelectedId((current) => removed.has(current) ? null : current)
+  }, [commitGraph, edges, nodes])
+
+  // Delete/Backspace works even when focus is on a non-editing panel button.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return
+      const target = event.target
+      if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      const ids = selectedIds.length ? selectedIds : selectedId ? [selectedId] : []
+      if (!ids.length) return
+      event.preventDefault()
+      deleteNodes(ids)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [deleteNodes, selectedId, selectedIds])
+
   const move = useCallback((id, x, y) => {
-    setNodes((current) => current.map((node) => node.id === id ? { ...node, x, y } : node))
+    setNodes((current) => {
+      const next = current.map((node) => node.id === id ? { ...node, x, y } : node)
+      return next
+    })
   }, [])
 
   const addNode = useCallback(({ category, title, position, preview = false }) => {
@@ -52,33 +139,34 @@ export default function App() {
       status: 'ok',
       rows: templates[category] || templates.logic,
     }
-    setNodes((current) => [...current, node])
+    commitGraph([...nodes, node], edges)
     setSelectedId(id)
-  }, [nodes.length])
+    setSelectedIds([id])
+  }, [commitGraph, edges, nodes])
 
   const addPortRule = useCallback((nodeId, action) => {
-    setNodes((current) => current.map((node) => {
+    const nextNodes = nodes.map((node) => {
       if (node.id !== nodeId) return node
       const portLabel = `${action === 'allow' ? 'Allow' : 'Deny'} port`
       const rule = { label: portLabel, value: action === 'allow' ? '443/tcp' : '0.0.0.0/0', out: 'rule' }
       return { ...node, rows: node.rows.some((row) => row.label === portLabel) ? node.rows : [...node.rows, rule] }
-    }))
-  }, [])
+    })
+    commitGraph(nextNodes, edges)
+  }, [commitGraph, edges, nodes])
 
   const addContainerPort = useCallback((nodeId) => {
-    setNodes((current) => current.map((node) => {
+    const nextNodes = nodes.map((node) => {
       if (node.id !== nodeId) return node
       const index = node.rows.filter((row) => row.out === 'port').length + 1
       return { ...node, rows: [...node.rows, { label: `Port output ${index}`, value: '8080/tcp', out: 'port' }] }
-    }))
-  }, [])
+    })
+    commitGraph(nextNodes, edges)
+  }, [commitGraph, edges, nodes])
 
   const addEdge = useCallback((edge) => {
-    setEdges((current) => {
-      const exists = current.some((item) => item.from[0] === edge.from[0] && item.from[1] === edge.from[1] && item.to[0] === edge.to[0] && item.to[1] === edge.to[1])
-      return exists ? current : [...current, edge]
-    })
-  }, [])
+    const exists = edges.some((item) => item.from[0] === edge.from[0] && item.from[1] === edge.from[1] && item.to[0] === edge.to[0] && item.to[1] === edge.to[1])
+    if (!exists) commitGraph(nodes, [...edges, edge])
+  }, [commitGraph, edges, nodes])
 
   const issues = useMemo(() => {
     const findings = nodes.filter((node) => node.issues).flatMap((node) => node.issues.map((message) => ({
@@ -110,17 +198,18 @@ export default function App() {
       return current
     }
     const group = { id, title: id, category: 'logic', x: 150 + current.length * 18, y: 100 + current.length * 18, w: 250, status: 'ok', rows: [{ label: 'Purpose', value: 'Group related services' }, { label: 'Service', out: 'service' }] }
+    commitGraph([...current, group], edges)
     return [...current, group]
   })
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      <TopBar warnings={warnings} errors={errors} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
+      <TopBar warnings={warnings} errors={errors} onUndo={undo} onRedo={redo} canUndo={history.length > 0} canRedo={future.length > 0} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
       <div className="flex min-h-0 flex-1">
         <LeftPanel width={leftWidth} onAddNode={addNode} onDragNode={setDraggedNode} />
         <ResizeHandle label="Resize node library" onResize={(delta, reset) => setLeftWidth(reset ? 264 : clamp(leftWidth + delta, 200, 420))} />
         <main className="relative min-w-0 flex-1">
-          <Canvas nodes={nodes} edges={edges} selectedId={selectedId} onSelect={setSelectedId} onMove={move} onAddNode={addNode} onAddEdge={addEdge} onFirewallRule={addPortRule} onContainerPort={addContainerPort} draggedNode={draggedNode} view={view} setView={setView} />
+          <Canvas nodes={nodes} edges={edges} selectedId={selectedId} selectedIds={selectedIds} onSelect={setSelectedId} onSelectMany={selectMany} onDeleteNodes={deleteNodes} onMove={move} onAddNode={addNode} onAddEdge={addEdge} onFirewallRule={addPortRule} onContainerPort={addContainerPort} draggedNode={draggedNode} view={view} setView={setView} />
           {assistantOpen && <ArchitectureAssistant nodes={nodes} edges={edges} onClose={() => setAssistantOpen(false)} onOpenSecurity={() => { navigateTo('security'); setAssistantOpen(false) }} />}
           {!assistantOpen && <button onClick={() => setAssistantOpen(true)} className="absolute bottom-4 left-4 z-30 flex items-center gap-2 rounded-full border border-violet-300/25 bg-[#17171d]/95 px-3 py-2 text-xs font-semibold text-violet-100 shadow-xl hover:bg-[#23232b]" aria-label="Open architecture assistant"><Bot size={16} /> Assistant</button>}
           <div className="absolute right-3 top-3 z-20 flex gap-1 rounded-lg border border-white/10 bg-[#101014]/90 p-1 shadow-lg backdrop-blur">

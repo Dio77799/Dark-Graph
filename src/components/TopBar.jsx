@@ -4,7 +4,7 @@ import BrandIcon from './BrandIcon'
 
 const ghost = 'rounded-md p-1.5 text-[#9a9aa6] transition-colors hover:bg-white/10 hover:text-white'
 
-export default function TopBar({ warnings, errors, onExport, onNavigate }) {
+export default function TopBar({ warnings, errors, onExport, onNavigate, onUndo, onRedo, canUndo, canRedo }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b px-3" style={{ background: 'var(--panel)', borderColor: 'var(--line)', backdropFilter: 'blur(14px)' }}>
       <BrandIcon size={32} />
@@ -13,8 +13,8 @@ export default function TopBar({ warnings, errors, onExport, onNavigate }) {
       <span className="hidden text-[12px] text-[#9a9aa6] sm:inline">Docker architecture workspace</span>
 
       <div className="ml-2 flex items-center gap-1">
-        <button aria-label="Undo" title="Undo" className={ghost}><Undo2 size={15} /></button>
-        <button aria-label="Redo" title="Redo" className={ghost}><Redo2 size={15} /></button>
+        <button aria-label="Undo" title="Undo (Ctrl+Z)" onClick={onUndo} disabled={!canUndo} className={`${ghost} disabled:cursor-not-allowed disabled:opacity-30`}><Undo2 size={15} /></button>
+        <button aria-label="Redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" onClick={onRedo} disabled={!canRedo} className={`${ghost} disabled:cursor-not-allowed disabled:opacity-30`}><Redo2 size={15} /></button>
       </div>
       <div className="flex-1" />
 
