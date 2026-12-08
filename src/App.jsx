@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { commitGraphHistory, createGraphHistory, redoGraphHistory, undoGraphHistory } from './lib/graphHistory'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, ShieldCheck, Bot, X } from 'lucide-react'
 import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
@@ -9,20 +8,14 @@ import BottomPanel from './components/BottomPanel'
 import ResizeHandle from './components/ResizeHandle'
 import ArchitectureAssistant from './components/ArchitectureAssistant'
 import { initialNodes, initialEdges } from './data/graph'
+import { useGraphHistory } from './lib/useGraphHistory'
 import bg from './assets/bg.png'
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
 export default function App() {
-  const [graphHistory, dispatchGraph] = useReducer((state, action) => {
-    if (action.type === 'commit') return commitGraphHistory(state, action.graph)
-    if (action.type === 'replace-present') return { ...state, present: action.graph }
-    if (action.type === 'commit-from') return { past: [...state.past.slice(-49), action.previous], present: action.graph, future: [] }
-    if (action.type === 'undo') return undoGraphHistory(state)
-    if (action.type === 'redo') return redoGraphHistory(state)
-    return state
-  }, createGraphHistory(initialNodes, initialEdges))
-  const { nodes, edges } = graphHistory.present
+  const { graph, canUndo, canRedo, commit, beginTransaction, commitTransaction, replacePresent, undo, redo } = useGraphHistory(initialNodes, initialEdges)
+  const { nodes, edges } = graph
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
   const moveBeforeSnapshot = useRef(null)
@@ -35,26 +28,28 @@ export default function App() {
   const [activePanel, setActivePanel] = useState(null)
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [draggedNode, setDraggedNode] = useState(null)
+  const [bottomTab, setBottomTab] = useState('Terraform')
 
-  // Reducer snapshots make Undo/Redo atomic across the nodes and connections graph.
+  // Refs mirror the reducer graph so pointer frames and keyboard actions never use stale arrays.
   useEffect(() => { nodesRef.current = nodes }, [nodes])
   useEffect(() => { edgesRef.current = edges }, [edges])
 
   const commitGraph = useCallback((nextNodes, nextEdges = edgesRef.current) => {
+    moveBeforeSnapshot.current = null
     nodesRef.current = nextNodes
     edgesRef.current = nextEdges
-    dispatchGraph({ type: 'commit', graph: { nodes: nextNodes, edges: nextEdges } })
-  }, [])
+    commit(nextNodes, nextEdges)
+  }, [commit])
 
-  const undo = useCallback(() => {
+  const performUndo = useCallback(() => {
     moveBeforeSnapshot.current = null
-    dispatchGraph({ type: 'undo' })
-  }, [])
+    undo()
+  }, [undo])
 
-  const redo = useCallback(() => {
+  const performRedo = useCallback(() => {
     moveBeforeSnapshot.current = null
-    dispatchGraph({ type: 'redo' })
-  }, [])
+    redo()
+  }, [redo])
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -64,20 +59,19 @@ export default function App() {
       const key = event.key.toLowerCase()
       if (key === 'z' && event.shiftKey) {
         event.preventDefault()
-        redo()
+        performRedo()
       } else if (key === 'z') {
         event.preventDefault()
-        undo()
+        performUndo()
       } else if (key === 'y') {
         event.preventDefault()
-        redo()
+        performRedo()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [redo, undo])
+  }, [performRedo, performUndo])
 
-  // Keep the primary selection and multi-selection in sync for inspector and canvas actions.
   const selectMany = useCallback((ids) => {
     setSelectedIds(ids)
     setSelectedId(ids.at(-1) ?? null)
@@ -85,14 +79,14 @@ export default function App() {
 
   const deleteNodes = useCallback((ids) => {
     const removed = new Set(ids)
-    const nextNodes = nodes.filter((node) => !removed.has(node.id))
-    const nextEdges = edges.filter((edge) => !removed.has(edge.from[0]) && !removed.has(edge.to[0]))
+    const nextNodes = nodesRef.current.filter((node) => !removed.has(node.id))
+    const nextEdges = edgesRef.current.filter((edge) => !removed.has(edge.from[0]) && !removed.has(edge.to[0]))
     commitGraph(nextNodes, nextEdges)
     setSelectedIds((current) => current.filter((id) => !removed.has(id)))
     setSelectedId((current) => removed.has(current) ? null : current)
-  }, [commitGraph, edges, nodes])
+  }, [commitGraph])
 
-  // Delete/Backspace works even when focus is on a non-editing panel button.
+  // Delete/Backspace removes the selected graph objects, but never hijacks text editing.
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
@@ -108,18 +102,18 @@ export default function App() {
   }, [deleteNodes, selectedId, selectedIds])
 
   const move = useCallback((id, x, y) => {
-    // Keep high-frequency drag frames live and defer the history entry until pointer-up.
-    if (!moveBeforeSnapshot.current) moveBeforeSnapshot.current = { nodes: nodesRef.current, edges: edgesRef.current }
+    // Keep pointer movement immediate; commit its single history step when the drag ends.
+    if (!moveBeforeSnapshot.current) moveBeforeSnapshot.current = beginTransaction()
     const nextNodes = nodesRef.current.map((node) => node.id === id ? { ...node, x, y } : node)
     nodesRef.current = nextNodes
-    dispatchGraph({ type: 'replace-present', graph: { nodes: nextNodes, edges: edgesRef.current } })
-  }, [])
+    replacePresent(nextNodes, edgesRef.current)
+  }, [beginTransaction, replacePresent])
 
   const finishMoveGesture = useCallback(() => {
     if (!moveBeforeSnapshot.current) return
-    dispatchGraph({ type: 'commit-from', previous: moveBeforeSnapshot.current, graph: { nodes: nodesRef.current, edges: edgesRef.current } })
+    commitTransaction(moveBeforeSnapshot.current, nodesRef.current, edgesRef.current)
     moveBeforeSnapshot.current = null
-  }, [])
+  }, [commitTransaction])
 
   const addNode = useCallback(({ category, title, position, preview = false }) => {
     if (preview) return
@@ -135,52 +129,38 @@ export default function App() {
       io: [makeRow('Name', title), makeRow('Value', 'configure me'), makeRow('Reference', '', 'out', 'secret')],
       logic: [makeRow('Purpose', title), makeRow('Service', '', 'out', 'service')],
     }
-    const node = {
-      id,
-      title,
-      category,
-      x: position?.x ?? 120 + (nodes.length % 4) * 270,
-      y: position?.y ?? 100 + (nodes.length % 3) * 190,
-      w: category === 'container' ? 230 : 220,
-      status: 'ok',
-      rows: templates[category] || templates.logic,
-    }
-    commitGraph([...nodes, node], edges)
+    const node = { id, title, category, x: position?.x ?? 120 + (nodesRef.current.length % 4) * 270, y: position?.y ?? 100 + (nodesRef.current.length % 3) * 190, w: category === 'container' ? 230 : 220, status: 'ok', rows: templates[category] || templates.logic }
+    commitGraph([...nodesRef.current, node], edgesRef.current)
     setSelectedId(id)
     setSelectedIds([id])
-  }, [commitGraph, edges, nodes])
+  }, [commitGraph])
 
   const addPortRule = useCallback((nodeId, action) => {
-    const nextNodes = nodes.map((node) => {
+    const nextNodes = nodesRef.current.map((node) => {
       if (node.id !== nodeId) return node
       const portLabel = `${action === 'allow' ? 'Allow' : 'Deny'} port`
       const rule = { label: portLabel, value: action === 'allow' ? '443/tcp' : '0.0.0.0/0', out: 'rule' }
       return { ...node, rows: node.rows.some((row) => row.label === portLabel) ? node.rows : [...node.rows, rule] }
     })
-    commitGraph(nextNodes, edges)
-  }, [commitGraph, edges, nodes])
+    commitGraph(nextNodes)
+  }, [commitGraph])
 
   const addContainerPort = useCallback((nodeId) => {
-    const nextNodes = nodes.map((node) => {
+    const nextNodes = nodesRef.current.map((node) => {
       if (node.id !== nodeId) return node
       const index = node.rows.filter((row) => row.out === 'port').length + 1
       return { ...node, rows: [...node.rows, { label: `Port output ${index}`, value: '8080/tcp', out: 'port' }] }
     })
-    commitGraph(nextNodes, edges)
-  }, [commitGraph, edges, nodes])
+    commitGraph(nextNodes)
+  }, [commitGraph])
 
   const addEdge = useCallback((edge) => {
-    const exists = edges.some((item) => item.from[0] === edge.from[0] && item.from[1] === edge.from[1] && item.to[0] === edge.to[0] && item.to[1] === edge.to[1])
-    if (!exists) commitGraph(nodes, [...edges, edge])
-  }, [commitGraph, edges, nodes])
+    const exists = edgesRef.current.some((item) => item.from[0] === edge.from[0] && item.from[1] === edge.from[1] && item.to[0] === edge.to[0] && item.to[1] === edge.to[1])
+    if (!exists) commitGraph(nodesRef.current, [...edgesRef.current, edge])
+  }, [commitGraph])
 
   const issues = useMemo(() => {
-    const findings = nodes.filter((node) => node.issues).flatMap((node) => node.issues.map((message) => ({
-      node: node.title,
-      title: message,
-      suggestion: message,
-      severity: node.status === 'error' ? 'high' : 'medium',
-    })))
+    const findings = nodes.filter((node) => node.issues).flatMap((node) => node.issues.map((message) => ({ node: node.title, title: message, suggestion: message, severity: node.status === 'error' ? 'high' : 'medium' })))
     const hasDatabase = nodes.some((node) => node.category === 'database')
     const hasFirewall = nodes.some((node) => node.title.toLowerCase().includes('firewall'))
     if (hasDatabase && !hasFirewall) findings.push({ node: 'Architecture', title: 'Database has no firewall rule.', suggestion: 'Add a firewall rule that allows only the application network to reach the database port.', severity: 'high' })
@@ -190,29 +170,20 @@ export default function App() {
 
   const warnings = issues.filter((issue) => issue.severity === 'medium').length
   const errors = issues.filter((issue) => issue.severity === 'high').length
+  const navigateTo = (panel) => { setActivePanel(panel); setBottomHeight(300); if (panel === 'security') setBottomTab('Security') }
 
-  const [bottomTab, setBottomTab] = useState('Terraform')
-  const navigateTo = (panel) => {
-    setActivePanel(panel)
-    setBottomHeight(300)
-    if (panel === 'security') setBottomTab('Security')
-  }
   const toggleGroup = (id) => {
-    const existing = nodes.find((node) => node.id === id)
-    if (existing) {
-      setSelectedId(id)
-      setSelectedIds([id])
-      return
-    }
-    const group = { id, title: id, category: 'logic', x: 150 + nodes.length * 18, y: 100 + nodes.length * 18, w: 250, status: 'ok', rows: [{ label: 'Purpose', value: 'Group related services' }, { label: 'Service', out: 'service' }] }
-    commitGraph([...nodes, group], edges)
+    const existing = nodesRef.current.find((node) => node.id === id)
+    if (existing) { setSelectedId(id); setSelectedIds([id]); return }
+    const group = { id, title: id, category: 'logic', x: 150 + nodesRef.current.length * 18, y: 100 + nodesRef.current.length * 18, w: 250, status: 'ok', rows: [{ label: 'Purpose', value: 'Group related services' }, { label: 'Service', out: 'service' }] }
+    commitGraph([...nodesRef.current, group], edgesRef.current)
     setSelectedId(id)
     setSelectedIds([id])
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      <TopBar warnings={warnings} errors={errors} onUndo={undo} onRedo={redo} canUndo={graphHistory.past.length > 0} canRedo={graphHistory.future.length > 0} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
+      <TopBar warnings={warnings} errors={errors} onUndo={performUndo} onRedo={performRedo} canUndo={canUndo} canRedo={canRedo} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
       <div className="flex min-h-0 flex-1">
         <LeftPanel width={leftWidth} onAddNode={addNode} onDragNode={setDraggedNode} />
         <ResizeHandle label="Resize node library" onResize={(delta, reset) => setLeftWidth(reset ? 264 : clamp(leftWidth + delta, 200, 420))} />
@@ -226,9 +197,7 @@ export default function App() {
           </div>
         </main>
         <ResizeHandle label="Resize properties panel" onResize={(delta, reset) => setRightWidth((current) => reset ? 288 : clamp(current - delta, 240, 440))} />
-        <div style={{ width: rightWidth }} className="min-w-[240px] max-w-[440px] shrink-0">
-          <Inspector node={nodes.find((node) => node.id === selectedId)} edges={edges} />
-        </div>
+        <div style={{ width: rightWidth }} className="min-w-[240px] max-w-[440px] shrink-0"><Inspector node={nodes.find((node) => node.id === selectedId)} edges={edges} /></div>
       </div>
       <BottomPanel height={bottomHeight} setHeight={setBottomHeight} tab={bottomTab} setTab={setBottomTab} nodes={nodes} issues={issues} />
       {activePanel && <div className="absolute right-4 top-16 z-40 w-[min(420px,calc(100%-32px))] rounded-xl border border-white/10 bg-[#111115]/95 p-4 shadow-2xl backdrop-blur">
