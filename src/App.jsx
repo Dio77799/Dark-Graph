@@ -1,39 +1,145 @@
-import { useState, useCallback } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { Plus, ShieldCheck, Bot, X } from 'lucide-react'
 import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
 import Canvas from './components/Canvas'
 import Inspector from './components/Inspector'
 import BottomPanel from './components/BottomPanel'
+import ResizeHandle from './components/ResizeHandle'
+import ArchitectureAssistant from './components/ArchitectureAssistant'
 import { initialNodes, initialEdges } from './data/graph'
 import bg from './assets/bg.png'
 
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+
 export default function App() {
   const [nodes, setNodes] = useState(initialNodes)
+  const [edges, setEdges] = useState(initialEdges)
   const [selectedId, setSelectedId] = useState(null)
   const [view, setView] = useState({ x: 30, y: 20, k: 0.9 })
-  const [bottomOpen, setBottomOpen] = useState(true)
-  const [tab, setTab] = useState('Terraform')
+  const [bottomHeight, setBottomHeight] = useState(260)
+  const [leftWidth, setLeftWidth] = useState(264)
+  const [rightWidth, setRightWidth] = useState(288)
+  const [activePanel, setActivePanel] = useState(null)
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [draggedNode, setDraggedNode] = useState(null)
 
-  const move = useCallback((id, x, y) =>
-    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, x, y } : n))), [])
+  const move = useCallback((id, x, y) => {
+    setNodes((current) => current.map((node) => node.id === id ? { ...node, x, y } : node))
+  }, [])
 
-  const warnings = nodes.filter((n) => n.status === 'warn').length
-  const errors = nodes.filter((n) => n.status === 'error').length
+  const addNode = useCallback(({ category, title, position, preview = false }) => {
+    if (preview) return
+    const id = `${category}-${Date.now()}`
+    const makeRow = (label, value = '', direction, type) => ({ label, ...(value ? { value } : {}), ...(direction === 'in' ? { in: type } : direction === 'out' ? { out: type } : {}) })
+    const templates = {
+      container: [makeRow('Name', title.toLowerCase().replace(/[^a-z0-9]+/g, '_')), makeRow('Image', 'nginx:stable'), makeRow('Ports', '80:80'), makeRow('Network', '', 'in', 'network'), makeRow('Service', '', 'out', 'service')],
+      networking: [makeRow('Name', title.toLowerCase().replace(/[^a-z0-9]+/g, '_')), makeRow('Driver', 'bridge'), makeRow('Network', '', 'out', 'network')],
+      database: [makeRow('Image', `${title.toLowerCase()}:latest`), makeRow('Port', '5432'), makeRow('Network', '', 'in', 'network'), makeRow('Volume', '', 'in', 'volume'), makeRow('Secret', '', 'in', 'secret'), makeRow('Connection', '', 'out', 'connection')],
+      storage: [makeRow('Name', title.toLowerCase().replace(/[^a-z0-9]+/g, '_')), makeRow('Driver', 'local'), makeRow('Volume', '', 'out', 'volume')],
+      security: [makeRow('Name', title), makeRow('Source', 'private network'), makeRow('Rule', '', 'out', 'rule')],
+      app: [makeRow('Image', `${title.toLowerCase()}:latest`), makeRow('Network', '', 'in', 'network'), makeRow('Upstream', '', 'in', 'service'), makeRow('Port', '', 'out', 'port')],
+      io: [makeRow('Name', title), makeRow('Value', 'configure me'), makeRow('Reference', '', 'out', 'secret')],
+      logic: [makeRow('Purpose', title), makeRow('Service', '', 'out', 'service')],
+    }
+    const node = {
+      id,
+      title,
+      category,
+      x: position?.x ?? 120 + (nodes.length % 4) * 270,
+      y: position?.y ?? 100 + (nodes.length % 3) * 190,
+      w: category === 'container' ? 230 : 220,
+      status: 'ok',
+      rows: templates[category] || templates.logic,
+    }
+    setNodes((current) => [...current, node])
+    setSelectedId(id)
+  }, [nodes.length])
+
+  const addPortRule = useCallback((nodeId, action) => {
+    setNodes((current) => current.map((node) => {
+      if (node.id !== nodeId) return node
+      const portLabel = `${action === 'allow' ? 'Allow' : 'Deny'} port`
+      const rule = { label: portLabel, value: action === 'allow' ? '443/tcp' : '0.0.0.0/0', out: 'rule' }
+      return { ...node, rows: node.rows.some((row) => row.label === portLabel) ? node.rows : [...node.rows, rule] }
+    }))
+  }, [])
+
+  const addContainerPort = useCallback((nodeId) => {
+    setNodes((current) => current.map((node) => {
+      if (node.id !== nodeId) return node
+      const index = node.rows.filter((row) => row.out === 'port').length + 1
+      return { ...node, rows: [...node.rows, { label: `Port output ${index}`, value: '8080/tcp', out: 'port' }] }
+    }))
+  }, [])
+
+  const addEdge = useCallback((edge) => {
+    setEdges((current) => {
+      const exists = current.some((item) => item.from[0] === edge.from[0] && item.from[1] === edge.from[1] && item.to[0] === edge.to[0] && item.to[1] === edge.to[1])
+      return exists ? current : [...current, edge]
+    })
+  }, [])
+
+  const issues = useMemo(() => {
+    const findings = nodes.filter((node) => node.issues).flatMap((node) => node.issues.map((message) => ({
+      node: node.title,
+      title: message,
+      suggestion: message,
+      severity: node.status === 'error' ? 'high' : 'medium',
+    })))
+    const hasDatabase = nodes.some((node) => node.category === 'database')
+    const hasFirewall = nodes.some((node) => node.title.toLowerCase().includes('firewall'))
+    if (hasDatabase && !hasFirewall) findings.push({ node: 'Architecture', title: 'Database has no firewall rule.', suggestion: 'Add a firewall rule that allows only the application network to reach the database port.', severity: 'high' })
+    if (nodes.some((node) => node.category === 'container' && !node.rows?.some((row) => /memory|cpu|limit/i.test(row.label)))) findings.push({ node: 'Containers', title: 'A container has no resource limits.', suggestion: 'Define CPU and memory limits to reduce noisy-neighbor risk.', severity: 'medium' })
+    return findings
+  }, [nodes])
+
+  const warnings = issues.filter((issue) => issue.severity === 'medium').length
+  const errors = issues.filter((issue) => issue.severity === 'high').length
+
+  const [bottomTab, setBottomTab] = useState('Terraform')
+  const navigateTo = (panel) => {
+    setActivePanel(panel)
+    setBottomHeight(300)
+    if (panel === 'security') setBottomTab('Security')
+  }
+  const toggleGroup = (id) => setNodes((current) => {
+    const existing = current.find((node) => node.id === id)
+    if (existing) {
+      setSelectedId(id)
+      return current
+    }
+    const group = { id, title: id, category: 'logic', x: 150 + current.length * 18, y: 100 + current.length * 18, w: 250, status: 'ok', rows: [{ label: 'Purpose', value: 'Group related services' }, { label: 'Service', out: 'service' }] }
+    return [...current, group]
+  })
 
   return (
-    <div className="flex h-full flex-col"
-      style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      <TopBar warnings={warnings} errors={errors}
-        onExport={() => { setTab('Terraform'); setBottomOpen(true) }} />
+    <div className="flex h-full min-h-0 flex-col overflow-hidden" style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
+      <TopBar warnings={warnings} errors={errors} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
       <div className="flex min-h-0 flex-1">
-        <LeftPanel />
-        <main className="min-w-0 flex-1">
-          <Canvas nodes={nodes} edges={initialEdges} selectedId={selectedId}
-            onSelect={setSelectedId} onMove={move} view={view} setView={setView} />
+        <LeftPanel width={leftWidth} onAddNode={addNode} onDragNode={setDraggedNode} />
+        <ResizeHandle label="Resize node library" onResize={(delta, reset) => setLeftWidth(reset ? 264 : clamp(leftWidth + delta, 200, 420))} />
+        <main className="relative min-w-0 flex-1">
+          <Canvas nodes={nodes} edges={edges} selectedId={selectedId} onSelect={setSelectedId} onMove={move} onAddNode={addNode} onAddEdge={addEdge} onFirewallRule={addPortRule} onContainerPort={addContainerPort} draggedNode={draggedNode} view={view} setView={setView} />
+          {assistantOpen && <ArchitectureAssistant nodes={nodes} edges={edges} onClose={() => setAssistantOpen(false)} onOpenSecurity={() => { navigateTo('security'); setAssistantOpen(false) }} />}
+          {!assistantOpen && <button onClick={() => setAssistantOpen(true)} className="absolute bottom-4 left-4 z-30 flex items-center gap-2 rounded-full border border-violet-300/25 bg-[#17171d]/95 px-3 py-2 text-xs font-semibold text-violet-100 shadow-xl hover:bg-[#23232b]" aria-label="Open architecture assistant"><Bot size={16} /> Assistant</button>}
+          <div className="absolute right-3 top-3 z-20 flex gap-1 rounded-lg border border-white/10 bg-[#101014]/90 p-1 shadow-lg backdrop-blur">
+            <button onClick={() => toggleGroup('Frontend stack')} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] text-[#c8c8d2] hover:bg-white/10"><Plus size={13} /> Group</button>
+            <button onClick={() => navigateTo('security')} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] text-[#c8c8d2] hover:bg-white/10"><ShieldCheck size={13} /> Security</button>
+          </div>
         </main>
-        <Inspector node={nodes.find((n) => n.id === selectedId)} edges={initialEdges} />
+        <ResizeHandle label="Resize properties panel" onResize={(delta, reset) => setRightWidth((current) => reset ? 288 : clamp(current - delta, 240, 440))} />
+        <div style={{ width: rightWidth }} className="min-w-[240px] max-w-[440px] shrink-0">
+          <Inspector node={nodes.find((node) => node.id === selectedId)} edges={edges} />
+        </div>
       </div>
-      <BottomPanel open={bottomOpen} setOpen={setBottomOpen} tab={tab} setTab={setTab} nodes={nodes} />
+      <BottomPanel height={bottomHeight} setHeight={setBottomHeight} tab={bottomTab} setTab={setBottomTab} nodes={nodes} issues={issues} />
+      {activePanel && <div className="absolute right-4 top-16 z-40 w-[min(420px,calc(100%-32px))] rounded-xl border border-white/10 bg-[#111115]/95 p-4 shadow-2xl backdrop-blur">
+        <div className="flex items-center justify-between"><h2 className="text-sm font-semibold capitalize text-white">{activePanel === 'assistant' ? 'AI architecture review' : activePanel}</h2><button onClick={() => setActivePanel(null)} className="rounded px-2 py-1 text-xs text-[#aaa] hover:bg-white/10" aria-label="Close panel"><X size={14} /></button></div>
+        {activePanel === 'security' && <div className="mt-3 space-y-2">{issues.length ? issues.map((issue, index) => <div key={`${issue.node}-${index}`} className="rounded-lg bg-amber-300/10 p-3"><p className="text-xs font-semibold text-amber-100">{issue.severity.toUpperCase()} · {issue.node}</p><p className="mt-1 text-xs text-[#ccc]">{issue.title}</p><p className="mt-1 text-[11px] text-[#999]">{issue.suggestion}</p></div>) : <p className="text-xs text-emerald-300">No findings in the current graph.</p>}</div>}
+        {activePanel === 'integrations' && <div className="mt-3 grid grid-cols-2 gap-2">{['GitHub', 'Traefik', 'Prometheus', 'Grafana'].map((name) => <button key={name} onClick={() => { addNode({ category: name === 'GitHub' ? 'io' : 'app', title: name }); setActivePanel(null) }} className="rounded-lg border border-white/10 bg-white/5 p-3 text-left text-xs text-white hover:bg-white/10">{name}<span className="mt-1 block text-[10px] text-[#888]">Add to graph</span></button>)}</div>}
+        {activePanel === 'assistant' && <div className="mt-3 space-y-2">{issues.map((issue, index) => <p key={index} className="rounded-lg bg-white/5 p-2 text-xs text-[#ddd]">{issue.suggestion}</p>)}<p className="text-[10px] text-[#888]">Local rule-based review; no code is sent to an AI service.</p></div>}
+      </div>}
     </div>
   )
 }

@@ -6,7 +6,7 @@ import { catalog } from '../data/graph'
 
 const iconByCategory = { container: Box, networking: Network, security: ShieldCheck, database: Database, storage: HardDrive, app: Server, io: ArrowLeftRight, logic: Boxes }
 
-export default function LeftPanel({ width = 264, onAddNode }) {
+export default function LeftPanel({ width = 264, onAddNode, onDragNode }) {
   const [q, setQ] = useState('')
   const [closed, setClosed] = useState({})
   const filtered = useMemo(() => Object.entries(CATEGORIES).map(([key, category]) => ({
@@ -19,7 +19,7 @@ export default function LeftPanel({ width = 264, onAddNode }) {
     event.dataTransfer.effectAllowed = 'copy'
     event.dataTransfer.setData('application/dark-graph-node', JSON.stringify({ category, title }))
     event.dataTransfer.setData('text/plain', title)
-    onAddNode?.({ category, title, preview: true })
+    onDragNode?.({ category, title })
   }
 
   return (
@@ -46,7 +46,7 @@ export default function LeftPanel({ width = 264, onAddNode }) {
               </button>
               <AnimatePresence initial={false}>
                 {open && <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }} className="overflow-hidden">
-                  {items.map((title) => <button key={title} type="button" draggable onDragStart={(event) => startDrag(event, key, title)} onClick={() => onAddNode?.({ category: key, title })} className="group ml-[22px] flex w-[calc(100%-22px)] cursor-grab items-center gap-2 rounded-md border-l-2 py-1.5 pl-3 pr-2 text-left text-[12px] text-[#b8b8c2] hover:bg-white/5 hover:text-white active:cursor-grabbing" style={{ borderColor: `${category.color}55` }} title={`Drag ${title} onto the canvas`}>
+                  {items.map((title) => <button key={title} type="button" draggable onDragStart={(event) => startDrag(event, key, title)} onDragEnd={() => onDragNode?.(null)} onClick={() => onAddNode?.({ category: key, title })} className="group ml-[22px] flex w-[calc(100%-22px)] cursor-grab items-center gap-2 rounded-md border-l-2 py-1.5 pl-3 pr-2 text-left text-[12px] text-[#b8b8c2] hover:bg-white/5 hover:text-white active:cursor-grabbing" style={{ borderColor: `${category.color}55` }} title={`Drag ${title} onto the canvas`}>
                     <Grip size={12} className="shrink-0 text-[#5f5f6b] group-hover:text-white" />
                     <span className="flex-1">{title}</span>
                     <Plus size={13} className="opacity-0 transition-opacity group-hover:opacity-100" style={{ color: category.color }} />

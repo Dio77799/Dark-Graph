@@ -1,76 +1,77 @@
-// Arquitectura de demostración (sección 13 del documento)
+// Demo graph showcasing containers, services, networks, storage, secrets and firewall rules.
 export const initialNodes = [
-  { id: 'network', title: 'Red privada', category: 'networking', x: 30, y: 40, w: 220, status: 'ok', rows: [
+  { id: 'network', title: 'Private network', category: 'networking', x: 30, y: 40, w: 220, status: 'ok', rows: [
     { label: 'Driver', value: 'bridge' },
-    { label: 'Subred', value: '10.20.0.0/24' },
-    { label: 'Interna', value: 'true' },
-    { label: 'Red', out: 'network' },
+    { label: 'Subnet', value: '10.20.0.0/24' },
+    { label: 'Internal', value: 'true' },
+    { label: 'Network', out: 'network' },
   ]},
-  { id: 'secret', title: 'Secreto DB', category: 'security', x: 30, y: 250, w: 220, status: 'ok', rows: [
-    { label: 'Nombre', value: 'db_password' },
-    { label: 'Origen', value: 'variable sensible' },
-    { label: 'Secreto', out: 'secret' },
+  { id: 'secret', title: 'Database secret', category: 'security', x: 30, y: 250, w: 220, status: 'ok', rows: [
+    { label: 'Name', value: 'db_password' },
+    { label: 'Source', value: 'sensitive variable' },
+    { label: 'Secret', out: 'secret' },
   ]},
-  { id: 'volume', title: 'Volumen pg_data', category: 'storage', x: 30, y: 420, w: 220, status: 'ok', rows: [
-    { label: 'Nombre', value: 'pg_data' },
+  { id: 'volume', title: 'Volume pg_data', category: 'storage', x: 30, y: 420, w: 220, status: 'ok', rows: [
+    { label: 'Name', value: 'pg_data' },
     { label: 'Driver', value: 'local' },
-    { label: 'Volumen', out: 'volume' },
+    { label: 'Volume', out: 'volume' },
   ]},
-  { id: 'firewall', title: 'Regla de firewall', category: 'security', x: 350, y: 30, w: 230, status: 'ok', rows: [
-    { label: 'Entrada', value: '5432/tcp' },
-    { label: 'Origen', value: 'api → db' },
-    { label: 'Acción', value: 'allow' },
-    { label: 'Regla', out: 'rule' },
+  { id: 'firewall', title: 'Database firewall', category: 'security', x: 350, y: 30, w: 230, status: 'ok', rows: [
+    { label: 'Ingress', value: '5432/tcp' },
+    { label: 'Source', value: 'api → db' },
+    { label: 'Action', value: 'allow' },
+    { label: 'Rule', out: 'rule' },
   ]},
   { id: 'postgres', title: 'PostgreSQL', category: 'database', x: 350, y: 210, w: 230, status: 'ok', rows: [
-    { label: 'Imagen', value: 'postgres:16' },
-    { label: 'Puerto', value: '5432' },
-    { label: 'Red', in: 'network' },
-    { label: 'Volumen', in: 'volume' },
-    { label: 'Credenciales', in: 'secret' },
-    { label: 'Regla', in: 'rule' },
-    { label: 'Conexión', out: 'connection' },
+    { label: 'Image', value: 'postgres:16' },
+    { label: 'Port', value: '5432' },
+    { label: 'Network', in: 'network' },
+    { label: 'Volume', in: 'volume' },
+    { label: 'Credentials', in: 'secret' },
+    { label: 'Firewall', in: 'rule' },
+    { label: 'Connection', out: 'connection' },
   ]},
-  { id: 'api', title: 'API backend', category: 'container', x: 680, y: 190, w: 230, status: 'warn',
-    issues: ['Sin límite de memoria definido para el contenedor.'], rows: [
-    { label: 'Imagen', value: 'api:1.4.2' },
-    { label: 'Reinicio', value: 'unless-stopped' },
-    { label: 'Red', in: 'network' },
-    { label: 'Base de datos', in: 'connection' },
-    { label: 'Secreto', in: 'secret' },
-    { label: 'Servicio', out: 'service' },
+  { id: 'api', title: 'Backend API', category: 'container', x: 680, y: 190, w: 230, status: 'warn',
+    issues: ['No memory limit is defined for this container.'], rows: [
+    { label: 'Image', value: 'api:1.4.2' },
+    { label: 'Restart', value: 'unless-stopped' },
+    { label: 'Network', in: 'network' },
+    { label: 'Database', in: 'connection' },
+    { label: 'Secret', in: 'secret' },
+    { label: 'Service', out: 'service' },
   ]},
-  { id: 'nginx', title: 'Nginx', category: 'app', x: 1010, y: 120, w: 220, status: 'warn',
-    issues: ['El puerto 80 se publica sin TLS. Añade un certificado o redirige a 443.'], rows: [
-    { label: 'Imagen', value: 'nginx:1.27' },
-    { label: 'Puerto', value: '80 → 8080' },
-    { label: 'Red', in: 'network' },
+  { id: 'nginx', title: 'Nginx proxy', category: 'app', x: 1010, y: 120, w: 220, status: 'warn',
+    issues: ['Port 80 is published without TLS. Add a certificate or redirect traffic to 443.'], rows: [
+    { label: 'Image', value: 'nginx:1.27' },
+    { label: 'Port mapping', value: '80 → 8080' },
+    { label: 'Network', in: 'network' },
     { label: 'Upstream', in: 'service' },
-    { label: 'Publicado', out: 'port' },
+    { label: 'Published port', out: 'port' },
   ]},
 ]
 
 export const initialEdges = [
-  { id: 'e1', from: ['network', 'Red'], to: ['postgres', 'Red'] },
-  { id: 'e2', from: ['network', 'Red'], to: ['api', 'Red'] },
-  { id: 'e3', from: ['network', 'Red'], to: ['nginx', 'Red'] },
-  { id: 'e4', from: ['volume', 'Volumen'], to: ['postgres', 'Volumen'] },
-  { id: 'e5', from: ['secret', 'Secreto'], to: ['postgres', 'Credenciales'] },
-  { id: 'e6', from: ['secret', 'Secreto'], to: ['api', 'Secreto'] },
-  { id: 'e7', from: ['firewall', 'Regla'], to: ['postgres', 'Regla'] },
-  { id: 'e8', from: ['postgres', 'Conexión'], to: ['api', 'Base de datos'] },
-  { id: 'e9', from: ['api', 'Servicio'], to: ['nginx', 'Upstream'] },
+  { id: 'e1', from: ['network', 'Network'], to: ['postgres', 'Network'] },
+  { id: 'e2', from: ['network', 'Network'], to: ['api', 'Network'] },
+  { id: 'e3', from: ['network', 'Network'], to: ['nginx', 'Network'] },
+  { id: 'e4', from: ['volume', 'Volume'], to: ['postgres', 'Volume'] },
+  { id: 'e5', from: ['secret', 'Secret'], to: ['postgres', 'Credentials'] },
+  { id: 'e6', from: ['secret', 'Secret'], to: ['api', 'Secret'] },
+  { id: 'e7', from: ['firewall', 'Rule'], to: ['postgres', 'Firewall'] },
+  { id: 'e8', from: ['postgres', 'Connection'], to: ['api', 'Database'] },
+  { id: 'e9', from: ['api', 'Service'], to: ['nginx', 'Upstream'] },
 ]
 
+// Catalog drives draggable palette entries; integrations are convenience node templates.
 export const catalog = {
-  container:  ['Container', 'Image', 'Port Mapping'],
-  networking: ['Network', 'Subnet', 'DNS', 'Route'],
-  security:   ['Firewall Rule', 'Secret', 'Policy'],
-  database:   ['PostgreSQL', 'MySQL', 'MariaDB'],
-  storage:    ['Volume', 'Bind Mount', 'Storage'],
-  app:        ['Nginx', 'Caddy', 'Traefik', 'Grafana', 'Prometheus', 'Nextcloud', 'RabbitMQ'],
-  io:         ['Variable', 'Output', 'Secret Reference'],
-  logic:      ['Group', 'Reference', 'Validation'],
+  container: ['Container', 'Image', 'Port Mapping', 'Docker Compose Service'],
+  networking: ['Network', 'Subnet', 'DNS', 'Route', 'External Service'],
+  security: ['Firewall Rule', 'Secret', 'Security Policy', 'TLS Certificate'],
+  database: ['PostgreSQL', 'MySQL', 'MariaDB', 'Redis'],
+  storage: ['Volume', 'Bind Mount', 'Storage'],
+  app: ['Nginx', 'Caddy', 'Traefik', 'Grafana', 'Prometheus', 'Nextcloud', 'RabbitMQ', 'Docker Socket Proxy'],
+  io: ['Variable', 'Output', 'Secret Reference', 'GitHub Repository', 'GitHub Actions'],
+  logic: ['Service Group', 'Reference', 'Validation'],
 }
 
 export const terraformSample = `terraform {
@@ -84,8 +85,8 @@ variable "db_password" {
   sensitive = true
 }
 
-resource "docker_network" "red_privada" {
-  name     = "red-privada"
+resource "docker_network" "private" {
+  name     = "private-network"
   driver   = "bridge"
   internal = true
   ipam_config { subnet = "10.20.0.0/24" }
@@ -99,7 +100,7 @@ resource "docker_container" "postgres" {
   name  = "postgres"
   image = "postgres:16"
   env   = ["POSTGRES_PASSWORD=\${var.db_password}"]
-  networks_advanced { name = docker_network.red_privada.name }
+  networks_advanced { name = docker_network.private.name }
   volumes {
     volume_name    = docker_volume.pg_data.name
     container_path = "/var/lib/postgresql/data"
@@ -107,7 +108,7 @@ resource "docker_container" "postgres" {
 }`
 
 export const logSample = [
-  ['10:42:07', 'Proyecto "backend-demo" abierto, 7 nodos y 9 conexiones.'],
-  ['10:42:07', 'Validación completada: 0 errores, 2 advertencias.'],
-  ['10:42:31', 'Vista previa de Terraform generada (3 recursos de ejemplo).'],
+  ['10:42:07', 'Project "backend-demo" opened with 7 nodes and 9 connections.'],
+  ['10:42:07', 'Validation finished: 0 errors, 2 warnings.'],
+  ['10:42:31', 'Terraform preview generated (3 sample resources).'],
 ]
