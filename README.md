@@ -7,7 +7,6 @@ A visual Docker/Terraform architecture workspace built with React, Vite, Tailwin
 From PowerShell in this project directory:
 
 ```powershell
-cd C:\Users\jackl\OneDrive\Documents\GitHub\Dark-Graph
 docker compose up --build -d
 ```
 
