@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { commitGraphHistory, createGraphHistory, redoGraphHistory, undoGraphHistory } from './lib/graphHistory'
 import { Plus, ShieldCheck, Bot, X } from 'lucide-react'
 import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
@@ -13,13 +14,16 @@ import bg from './assets/bg.png'
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 
 export default function App() {
-  const [nodes, setNodes] = useState(initialNodes)
-  const [edges, setEdges] = useState(initialEdges)
-  const [history, setHistory] = useState([])
-  const [future, setFuture] = useState([])
+  const [graphHistory, dispatchGraph] = useReducer((state, action) => {
+    if (action.type === 'commit') return commitGraphHistory(state, action.graph)
+    if (action.type === 'undo') return undoGraphHistory(state)
+    if (action.type === 'redo') return redoGraphHistory(state)
+    return state
+  }, createGraphHistory(initialNodes, initialEdges))
+  const { nodes, edges } = graphHistory.present
   const nodesRef = useRef(nodes)
   const edgesRef = useRef(edges)
-  const activeGestureSnapshot = useRef(null)
+  const moveBeforeSnapshot = useRef(null)
   const [selectedId, setSelectedId] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
   const [view, setView] = useState({ x: 30, y: 20, k: 0.9 })
