@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, ShieldCheck, Bot, X } from 'lucide-react'
 import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
@@ -17,6 +17,9 @@ export default function App() {
   const [edges, setEdges] = useState(initialEdges)
   const [history, setHistory] = useState([])
   const [future, setFuture] = useState([])
+  const nodesRef = useRef(nodes)
+  const edgesRef = useRef(edges)
+  const activeGestureSnapshot = useRef(null)
   const [selectedId, setSelectedId] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
   const [view, setView] = useState({ x: 30, y: 20, k: 0.9 })
@@ -27,35 +30,48 @@ export default function App() {
   const [assistantOpen, setAssistantOpen] = useState(false)
   const [draggedNode, setDraggedNode] = useState(null)
 
-  const commitGraph = useCallback((nextNodes, nextEdges = edges) => {
-    // Store snapshots so Undo/Redo restores both nodes and their connections together.
-    setHistory((current) => [...current.slice(-49), { nodes, edges }])
+  // Refs let undo/redo and keyboard listeners always read the latest committed graph.
+  useEffect(() => { nodesRef.current = nodes }, [nodes])
+  useEffect(() => { edgesRef.current = edges }, [edges])
+
+  const pushSnapshot = useCallback((snapshot = { nodes: nodesRef.current, edges: edgesRef.current }) => {
+    setHistory((current) => [...current.slice(-49), snapshot])
+    setFuture([])
+  }, [])
+
+  const commitGraph = useCallback((nextNodes, nextEdges = edgesRef.current) => {
+    // Snapshot refs so multiple graph edits between renders remain undoable in order.
+    pushSnapshot({ nodes: nodesRef.current, edges: edgesRef.current })
+    nodesRef.current = nextNodes
+    edgesRef.current = nextEdges
     setFuture([])
     setNodes(nextNodes)
     setEdges(nextEdges)
-  }, [edges, nodes])
+  }, [pushSnapshot])
 
   const undo = useCallback(() => {
-    setHistory((current) => {
-      if (!current.length) return current
-      const previous = current[current.length - 1]
-      setFuture((redoStack) => [{ nodes, edges }, ...redoStack].slice(0, 50))
-      setNodes(previous.nodes)
-      setEdges(previous.edges)
-      return current.slice(0, -1)
-    })
-  }, [edges, nodes])
+    if (!history.length) return
+    const previous = history[history.length - 1]
+    setFuture((current) => [{ nodes: nodesRef.current, edges: edgesRef.current }, ...current].slice(0, 50))
+    activeGestureSnapshot.current = null
+    nodesRef.current = previous.nodes
+    edgesRef.current = previous.edges
+    setNodes(previous.nodes)
+    setEdges(previous.edges)
+    setHistory((current) => current.slice(0, -1))
+  }, [history])
 
   const redo = useCallback(() => {
-    setFuture((current) => {
-      if (!current.length) return current
-      const next = current[0]
-      setHistory((undoStack) => [...undoStack, { nodes, edges }].slice(-50))
-      setNodes(next.nodes)
-      setEdges(next.edges)
-      return current.slice(1)
-    })
-  }, [edges, nodes])
+    if (!future.length) return
+    const next = future[0]
+    setHistory((current) => [...current, { nodes: nodesRef.current, edges: edgesRef.current }].slice(-50))
+    activeGestureSnapshot.current = null
+    nodesRef.current = next.nodes
+    edgesRef.current = next.edges
+    setNodes(next.nodes)
+    setEdges(next.edges)
+    setFuture((current) => current.slice(1))
+  }, [future])
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -109,11 +125,18 @@ export default function App() {
   }, [deleteNodes, selectedId, selectedIds])
 
   const move = useCallback((id, x, y) => {
-    setNodes((current) => {
-      const next = current.map((node) => node.id === id ? { ...node, x, y } : node)
-      return next
-    })
+    // Keep drag frames live; finishMoveGesture stores this pre-drag state once on pointer-up.
+    if (!activeGestureSnapshot.current) activeGestureSnapshot.current = { nodes: nodesRef.current, edges: edgesRef.current }
+    const nextNodes = nodesRef.current.map((node) => node.id === id ? { ...node, x, y } : node)
+    nodesRef.current = nextNodes
+    setNodes(nextNodes)
   }, [])
+
+  const finishMoveGesture = useCallback(() => {
+    if (!activeGestureSnapshot.current) return
+    pushSnapshot(activeGestureSnapshot.current)
+    activeGestureSnapshot.current = null
+  }, [pushSnapshot])
 
   const addNode = useCallback(({ category, title, position, preview = false }) => {
     if (preview) return
@@ -191,16 +214,18 @@ export default function App() {
     setBottomHeight(300)
     if (panel === 'security') setBottomTab('Security')
   }
-  const toggleGroup = (id) => setNodes((current) => {
-    const existing = current.find((node) => node.id === id)
+  const toggleGroup = (id) => {
+    const existing = nodes.find((node) => node.id === id)
     if (existing) {
       setSelectedId(id)
-      return current
+      setSelectedIds([id])
+      return
     }
-    const group = { id, title: id, category: 'logic', x: 150 + current.length * 18, y: 100 + current.length * 18, w: 250, status: 'ok', rows: [{ label: 'Purpose', value: 'Group related services' }, { label: 'Service', out: 'service' }] }
-    commitGraph([...current, group], edges)
-    return [...current, group]
-  })
+    const group = { id, title: id, category: 'logic', x: 150 + nodes.length * 18, y: 100 + nodes.length * 18, w: 250, status: 'ok', rows: [{ label: 'Purpose', value: 'Group related services' }, { label: 'Service', out: 'service' }] }
+    commitGraph([...nodes, group], edges)
+    setSelectedId(id)
+    setSelectedIds([id])
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
@@ -209,7 +234,7 @@ export default function App() {
         <LeftPanel width={leftWidth} onAddNode={addNode} onDragNode={setDraggedNode} />
         <ResizeHandle label="Resize node library" onResize={(delta, reset) => setLeftWidth(reset ? 264 : clamp(leftWidth + delta, 200, 420))} />
         <main className="relative min-w-0 flex-1">
-          <Canvas nodes={nodes} edges={edges} selectedId={selectedId} selectedIds={selectedIds} onSelect={setSelectedId} onSelectMany={selectMany} onDeleteNodes={deleteNodes} onMove={move} onAddNode={addNode} onAddEdge={addEdge} onFirewallRule={addPortRule} onContainerPort={addContainerPort} draggedNode={draggedNode} view={view} setView={setView} />
+          <Canvas nodes={nodes} edges={edges} selectedId={selectedId} selectedIds={selectedIds} onSelect={setSelectedId} onSelectMany={selectMany} onDeleteNodes={deleteNodes} onMove={move} onMoveEnd={finishMoveGesture} onAddNode={addNode} onAddEdge={addEdge} onFirewallRule={addPortRule} onContainerPort={addContainerPort} draggedNode={draggedNode} view={view} setView={setView} />
           {assistantOpen && <ArchitectureAssistant nodes={nodes} edges={edges} onClose={() => setAssistantOpen(false)} onOpenSecurity={() => { navigateTo('security'); setAssistantOpen(false) }} />}
           {!assistantOpen && <button onClick={() => setAssistantOpen(true)} className="absolute bottom-4 left-4 z-30 flex items-center gap-2 rounded-full border border-violet-300/25 bg-[#17171d]/95 px-3 py-2 text-xs font-semibold text-violet-100 shadow-xl hover:bg-[#23232b]" aria-label="Open architecture assistant"><Bot size={16} /> Assistant</button>}
           <div className="absolute right-3 top-3 z-20 flex gap-1 rounded-lg border border-white/10 bg-[#101014]/90 p-1 shadow-lg backdrop-blur">
