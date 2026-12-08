@@ -1,47 +1,29 @@
 import { motion } from 'motion/react'
-import { Undo2, Redo2, ShieldCheck, FileCode2, TriangleAlert } from 'lucide-react'
-
-function Glyph() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-      <path d="M6 7 C13 7 11 17 18 17" stroke="#8b7cf6" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="6" cy="7" r="3" fill="#0a0a0b" stroke="#22d3ee" strokeWidth="1.8" />
-      <circle cx="18" cy="17" r="3" fill="#0a0a0b" stroke="#fbbf24" strokeWidth="1.8" />
-    </svg>
-  )
-}
+import { Undo2, Redo2, ShieldCheck, FileCode2, TriangleAlert, Github, Settings2, Search } from 'lucide-react'
+import BrandIcon from './BrandIcon'
 
 const ghost = 'rounded-md p-1.5 text-[#9a9aa6] transition-colors hover:bg-white/10 hover:text-white'
 
-export default function TopBar({ warnings, errors, onExport }) {
+export default function TopBar({ warnings, errors, onExport, onNavigate }) {
   return (
-    <header className="flex h-12 items-center gap-3 border-b px-4"
-      style={{ background: 'var(--panel)', borderColor: 'var(--line)', backdropFilter: 'blur(14px)' }}>
-      <Glyph />
-      <span className="text-[13px] font-semibold tracking-tight">Terraform Visual Designer</span>
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b px-3" style={{ background: 'var(--panel)', borderColor: 'var(--line)', backdropFilter: 'blur(14px)' }}>
+      <BrandIcon size={32} />
+      <span className="whitespace-nowrap text-[13px] font-semibold tracking-tight">Dark Graph</span>
       <span className="mx-1 h-4 w-px bg-white/10" />
-      <span className="text-[12.5px] text-[#9a9aa6]">backend-demo</span>
-      <span className="font-code text-[10.5px] text-[#5f5f6b]">guardado</span>
+      <span className="hidden text-[12px] text-[#9a9aa6] sm:inline">Docker architecture workspace</span>
 
-      <div className="ml-4 flex items-center">
-        <button aria-label="Deshacer" className={ghost}><Undo2 size={15} /></button>
-        <button aria-label="Rehacer" className={ghost}><Redo2 size={15} /></button>
+      <div className="ml-2 flex items-center gap-1">
+        <button aria-label="Undo" title="Undo" className={ghost}><Undo2 size={15} /></button>
+        <button aria-label="Redo" title="Redo" className={ghost}><Redo2 size={15} /></button>
       </div>
-
       <div className="flex-1" />
 
-      <div className="flex items-center gap-1.5 rounded-full bg-amber-400/10 px-2.5 py-1 text-[11.5px] text-amber-300">
-        <TriangleAlert size={12} />
-        {warnings} advertencias · {errors} errores
-      </div>
-      <button className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] text-[#d6d6de] ring-1 ring-white/10 transition-colors hover:bg-white/10">
-        <ShieldCheck size={14} /> Validar
-      </button>
-      <motion.button whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} onClick={onExport}
-        className="flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[12.5px] font-semibold text-white"
-        style={{ background: 'linear-gradient(135deg,#8b7cf6,#6d5ce0)', boxShadow: '0 4px 18px #6d5ce055' }}>
-        <FileCode2 size={14} /> Exportar a Terraform
-      </motion.button>
+      <button onClick={() => onNavigate("integrations")} className="hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] text-[#c8c8d2] ring-1 ring-white/10 hover:bg-white/10 md:flex"><Github size={14} /> Integrations</button>
+      <button onClick={() => onNavigate("security")} className="hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] text-[#c8c8d2] ring-1 ring-white/10 hover:bg-white/10 sm:flex"><Settings2 size={14} /> Security</button>
+      <button onClick={() => onNavigate("assistant")} className="hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] text-[#c8c8d2] ring-1 ring-white/10 hover:bg-white/10 lg:flex"><Search size={14} /> AI Review</button>
+      <div className="flex items-center gap-1 rounded-full bg-amber-400/10 px-2.5 py-1 text-[11px] text-amber-300"><TriangleAlert size={12} />{warnings} warnings · {errors} errors</div>
+      <button onClick={() => onNavigate("security")} className="hidden items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] text-[#d6d6de] ring-1 ring-white/10 transition-colors hover:bg-white/10 sm:flex"><ShieldCheck size={14} /> Review</button>
+      <motion.button whileHover={{ y: -1 }} whileTap={{ scale: 0.97 }} onClick={onExport} className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold text-white" style={{ background: 'linear-gradient(135deg,#8b7cf6,#6d5ce0)', boxShadow: '0 4px 18px #6d5ce055' }}><FileCode2 size={14} /> Export Terraform</motion.button>
     </header>
   )
 }
