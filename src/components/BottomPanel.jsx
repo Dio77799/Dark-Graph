@@ -74,7 +74,7 @@ export default function BottomPanel({ height, setHeight, tab, setTab, nodes, iss
         <GripHorizontal size={16} className="rounded bg-[#18181d] text-[#777783] group-hover:text-violet-200" />
       </button>
       <div className="flex h-9 shrink-0 items-center gap-1 px-2 pt-1">
-        {tabs.map((item) => <button key={item} onClick={() => setTab(item)} className={`relative rounded-md px-3 py-1 text-[12px] transition-colors ${tab === item && open ? 'text-white' : 'text-[#9a9aa6] hover:text-white'}`}>
+        {tabs.map((item) => <button key={item} onClick={() => { setTab(item); if (!open) setHeight(260) }} className={`relative rounded-md px-3 py-1 text-[12px] transition-colors ${tab === item && open ? 'text-white' : 'text-[#9a9aa6] hover:text-white'}`}>
           {item}{item === 'Security' && <span className="font-code ml-1.5 rounded bg-amber-400/15 px-1 text-[10px] text-amber-300">{issues.length}</span>}
           {item === 'Activity' && counts.error + counts.warn > 0 && <span className={`font-code ml-1.5 rounded px-1 text-[10px] ${counts.error ? 'bg-rose-400/15 text-rose-300' : 'bg-amber-400/15 text-amber-300'}`}>{counts.error + counts.warn}</span>}
           {tab === item && open && <motion.span layoutId="tab-line" className="absolute inset-x-2 -bottom-[1px] h-[2px] rounded bg-[#8b7cf6]" />}
