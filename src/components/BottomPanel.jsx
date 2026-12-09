@@ -25,7 +25,7 @@ function ActivityLog({ entries }) {
 }
 
 const tabs = ['Terraform', 'Security', 'Activity']
-const MIN_HEIGHT = 36
+export const MIN_HEIGHT = 36
 const MAX_HEIGHT = 560
 
 function Line({ text }) {

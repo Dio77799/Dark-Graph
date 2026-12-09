@@ -4,7 +4,7 @@ import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
 import Canvas from './components/Canvas'
 import Inspector from './components/Inspector'
-import BottomPanel from './components/BottomPanel'
+import BottomPanel, { MIN_HEIGHT as BOTTOM_MIN_HEIGHT } from './components/BottomPanel'
 import ResizeHandle from './components/ResizeHandle'
 import ArchitectureAssistant from './components/ArchitectureAssistant'
 import { initialNodes, initialEdges } from './data/graph'
@@ -33,7 +33,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
   const [view, setView] = useState({ x: 30, y: 20, k: 0.9 })
-  const [bottomHeight, setBottomHeight] = useState(260)
+  const [bottomHeight, setBottomHeight] = useState(BOTTOM_MIN_HEIGHT)
   const [leftWidth, setLeftWidth] = useState(264)
   const [rightWidth, setRightWidth] = useState(288)
   const [activePanel, setActivePanel] = useState(null)
