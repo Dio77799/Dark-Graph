@@ -4,7 +4,7 @@ import TopBar from './components/TopBar'
 import LeftPanel from './components/LeftPanel'
 import Canvas from './components/Canvas'
 import Inspector from './components/Inspector'
-import BottomPanel, { MIN_HEIGHT as BOTTOM_MIN_HEIGHT } from './components/BottomPanel'
+import BottomPanel, { MIN_HEIGHT as BOTTOM_MIN_HEIGHT, OPEN_HEIGHT as BOTTOM_OPEN_HEIGHT } from './components/BottomPanel'
 import ResizeHandle from './components/ResizeHandle'
 import ArchitectureAssistant from './components/ArchitectureAssistant'
 import { initialNodes, initialEdges } from './data/graph'
@@ -256,7 +256,7 @@ export default function App() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" style={{ backgroundImage: `url(${bg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-      <TopBar warnings={warnings} errors={errors} onUndo={performUndo} onRedo={performRedo} canUndo={canUndo} canRedo={canRedo} onExport={() => { setBottomTab('Terraform'); setBottomHeight(260) }} onNavigate={navigateTo} />
+      <TopBar warnings={warnings} errors={errors} onUndo={performUndo} onRedo={performRedo} canUndo={canUndo} canRedo={canRedo} onExport={() => { setBottomTab('Terraform'); setBottomHeight(BOTTOM_OPEN_HEIGHT) }} onNavigate={navigateTo} />
       <div className="flex min-h-0 flex-1">
         <LeftPanel width={leftWidth} onAddNode={addNode} onDragNode={setDraggedNode} />
         <ResizeHandle label="Resize node library" onResize={(delta, reset) => setLeftWidth(reset ? 264 : clamp(leftWidth + delta, 200, 420))} />
