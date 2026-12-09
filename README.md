@@ -26,3 +26,22 @@ Open [http://localhost:5173](http://localhost:5173). The project root is bind-mo
 The Architecture Assistant reviews the current graph locally and refreshes suggestions periodically. The Security view lists graph findings. GitHub, Traefik, Prometheus, and Grafana shortcuts add design nodes only; they do not authenticate, deploy, or connect external services yet.
 
 The Terraform panel and starting graph contain sample data. The current export button opens the Terraform panel; generating a complete Terraform file from edited graph nodes remains future work.
+
+## Watchdog (runtime health monitor)
+
+`src/lib/watchdog/` watches for failures while the app runs and reports them live in the **Activity** tab (the badge shows warnings/errors).
+
+| Layer | What it catches |
+| --- | --- |
+| `ErrorBoundary` (app + canvas) | Render crashes; offers Retry / Undo last change instead of a blank screen |
+| `window.onerror`, `unhandledrejection`, `console.error`, failed resources | Uncaught errors and rejected promises |
+| `validateGraph` + commit guard in `App.jsx` | Dangling edges, missing/wrong-direction/mismatched ports, duplicate ids, NaN coordinates (rejected before they reach the canvas); cycles and shared inputs (warnings) |
+| Event-loop heartbeat + Long Tasks API | Main-thread stalls (slow or infinite loops) |
+| `createLoopGuard` | Iteration budget for data-dependent loops (used by cycle detection; use it in future Terraform generation) |
+| `countEvent` | Render storms and commit storms |
+| Gesture watchdog (`Canvas.jsx`) | Drags/cables stuck after a lost `pointerup` |
+| Crash journal (`localStorage`) | Reports on next load if the previous session never closed cleanly (frozen/killed tab) and its last action |
+
+In development, `window.__watchdog.simulate` triggers each failure on purpose: `brokenEdge()`, `typeMismatch()`, `nanNode()`, `cycle()`, `deleteAll()`, `commitStorm()`, `crashRender()`, `throwError()`, `rejectPromise()`, `runawayLoop()`, `blockMainThread(ms)`. `window.__watchdog.getEntries()` returns the log.
+
+Run the unit tests with `npm test`.

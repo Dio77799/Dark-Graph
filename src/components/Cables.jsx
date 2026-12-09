@@ -7,9 +7,12 @@ export default function Cables({ nodes, edges, selectedId }) {
   return (
     <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
       {edges.map((e, i) => {
-        const a = byId[e.from[0]], b = byId[e.to[0]]
-        const type = a.rows.find((r) => r.label === e.from[1]).out
-        const color = PORT_TYPES[type].color
+        const a = byId[e.from?.[0]], b = byId[e.to?.[0]]
+        const outRow = a?.rows?.find((r) => r.label === e.from[1])
+        const inRow = b?.rows?.find((r) => r.label === e.to[1])
+        // A broken connection must never take the canvas down: skip it (the watchdog validator reports it).
+        if (!outRow?.out || !inRow?.in) return null
+        const color = PORT_TYPES[outRow.out]?.color ?? '#a78bfa'
         const d = cablePath(portPos(a, e.from[1], 'out'), portPos(b, e.to[1], 'in'))
         const active = !selectedId || e.from[0] === selectedId || e.to[0] === selectedId
         return (

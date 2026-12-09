@@ -1,5 +1,5 @@
 import React from "react";
-import brandMark from "../assets/brand-icon.svg";
+import brandMark from "../assets/brand-icon.png";
 
 /** Main Dark Graph brand mark, stored with the application's static assets. */
 export default function BrandIcon({ size = 34 }) {

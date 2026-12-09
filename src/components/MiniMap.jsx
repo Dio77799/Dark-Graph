@@ -4,6 +4,8 @@ import { nodeHeight } from '../lib/layout'
 const W = 168, H = 108
 
 export default function MiniMap({ nodes, view, size }) {
+  // Math.min()/Math.max() of an empty list give +-Infinity and turn every SVG attribute into NaN.
+  if (!nodes.length) return null
   const pad = 60
   const x0 = Math.min(...nodes.map((n) => n.x)) - pad
   const y0 = Math.min(...nodes.map((n) => n.y)) - pad
@@ -18,7 +20,7 @@ export default function MiniMap({ nodes, view, size }) {
       <svg width={W} height={H}>
         {nodes.map((n) => (
           <rect key={n.id} x={(n.x - x0) * s} y={(n.y - y0) * s} width={n.w * s} height={nodeHeight(n) * s}
-            rx={2} fill={CATEGORIES[n.category].color} fillOpacity={0.55} />
+            rx={2} fill={(CATEGORIES[n.category] ?? CATEGORIES.logic).color} fillOpacity={0.55} />
         ))}
         <rect x={(vp.x - x0) * s} y={(vp.y - y0) * s} width={vp.w * s} height={vp.h * s}
           fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.45)" strokeWidth={1} />

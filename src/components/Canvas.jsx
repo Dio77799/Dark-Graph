@@ -6,6 +6,8 @@ import MiniMap from './MiniMap'
 import { CATEGORIES, PORT_TYPES } from '../lib/theme'
 import { catalog } from '../data/graph'
 import { cablePath, portPos } from '../lib/layout'
+import { makeId } from '../lib/ids'
+import { warn as watchdogWarn } from '../lib/watchdog/watchdog'
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 const suggestionsByType = {
@@ -33,6 +35,30 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   const [selectionRect, setSelectionRect] = useState(null)
   const [contextMenu, setContextMenu] = useState(null)
   const [contextQuery, setContextQuery] = useState("")
+  const lastPointer = useRef(0)
+
+  // Gesture watchdog: a lost pointerup (released outside the window, tab switch...) would leave a drag or
+  // cable "stuck" to the cursor. Reset it when the button is found released, on blur, or after 30 s of silence.
+  const resetGesture = (reason) => {
+    const active = connection.current ? 'connection' : drag.current?.type
+    if (!active) return
+    if (drag.current?.type === 'move-selected' && drag.current.moved) onMoveEnd?.()
+    connection.current = null
+    drag.current = null
+    setConnectionPreview(null)
+    setSelectionRect(null)
+    watchdogWarn('gesture', `Stuck "${active}" gesture was reset (${reason}).`)
+  }
+  const resetGestureRef = useRef(resetGesture)
+  resetGestureRef.current = resetGesture
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if ((drag.current || connection.current) && performance.now() - lastPointer.current > 30000) resetGestureRef.current('no pointer activity for 30 s')
+    }, 2000)
+    const onBlur = () => resetGestureRef.current('window lost focus')
+    window.addEventListener('blur', onBlur)
+    return () => { window.clearInterval(timer); window.removeEventListener('blur', onBlur) }
+  }, [])
 
   useEffect(() => {
     const element = ref.current
@@ -61,6 +87,7 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   })
 
   const down = (event) => {
+    lastPointer.current = performance.now()
     if (event.target.closest?.('[data-node-card],button,input,[data-canvas-control],[data-context-menu]')) return
     // Left-drag on empty canvas selects; only middle mouse (or Alt+middle) pans.
     const isPanGesture = event.button === 1 || (event.altKey && event.button === 1)
@@ -81,6 +108,7 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   }
 
   const nodeDown = (event, node) => {
+    lastPointer.current = performance.now()
     if (event.button !== 0) return
     event.stopPropagation()
     const alreadySelected = selectedIds.includes(node.id)
@@ -102,6 +130,7 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   }
 
   const portDown = (event, node, label, direction, type) => {
+    lastPointer.current = performance.now()
     if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
@@ -113,6 +142,11 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   }
 
   const move = (event) => {
+    lastPointer.current = performance.now()
+    if (event.pointerType === 'mouse' && event.buttons === 0 && (drag.current || connection.current)) {
+      resetGesture('mouse button was released outside the canvas')
+      return
+    }
     if (connection.current) {
       const rect = ref.current.getBoundingClientRect()
       const currentConnection = connection.current
@@ -209,14 +243,15 @@ export default function Canvas({ nodes, edges, selectedId, selectedIds = [], onS
   const chooseSuggestedConnection = (suggestion) => {
     const pending = pendingConnection
     if (!pending) return
-    const nodeId = `${suggestion.category}-${Date.now()}`
+    const nodeId = makeId(suggestion.category)
     const direction = pending.start.direction === 'out' ? 'in' : 'out'
     const rows = [{ label: 'Name', value: suggestion.title.toLowerCase().replace(/[^a-z0-9]+/g, '_') }, ...(suggestion.category === 'container' ? [{ label: 'Image', value: 'nginx:stable' }] : []), { label: suggestion.port, [direction]: pending.start.type }]
-    const node = { id: nodeId, title: suggestion.title, category: suggestion.category, x: (pending.x - view.x) / view.k, y: (pending.y - view.y) / view.k, w: 230, status: 'ok', rows }
-    onAddNode?.(node)
+    // addNode honours id/rows/position, so the node really has the port the new cable points to.
+    const createdId = onAddNode?.({ category: suggestion.category, title: suggestion.title, id: nodeId, rows, w: 230, position: { x: (pending.x - view.x) / view.k, y: (pending.y - view.y) / view.k } })
+    if (!createdId) { setPendingConnection(null); return }
     const from = pending.start.direction === 'out' ? [pending.start.nodeId, pending.start.label] : [nodeId, suggestion.port]
     const to = pending.start.direction === 'out' ? [nodeId, suggestion.port] : [pending.start.nodeId, pending.start.label]
-    onAddEdge?.({ id: `edge-${Date.now()}`, from, to })
+    onAddEdge?.({ id: makeId('edge'), from, to })
     onSelect(nodeId)
     setPendingConnection(null)
   }

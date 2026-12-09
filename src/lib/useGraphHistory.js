@@ -3,62 +3,60 @@ import { useCallback, useRef, useState } from 'react'
 const MAX_HISTORY = 100
 const sameGraph = (left, right) => left.nodes === right.nodes && left.edges === right.edges
 
-/** Keeps graph snapshots for reliable Undo/Redo across node and edge mutations. */
+/**
+ * Undo/redo history. All transitions are computed outside React's state updaters
+ * (they must stay pure: StrictMode runs them twice and used to corrupt the redo stack).
+ */
 export function useGraphHistory(initialNodes, initialEdges) {
-  const [graph, setGraph] = useState({ nodes: initialNodes, edges: initialEdges })
-  const [past, setPast] = useState([])
-  const [future, setFuture] = useState([])
-  const presentRef = useRef(graph)
+  const [state, setState] = useState({ graph: { nodes: initialNodes, edges: initialEdges }, past: [], future: [] })
+  const ref = useRef(state)
 
-  const commit = useCallback((nextNodes, nextEdges = presentRef.current.edges) => {
-    const current = presentRef.current
-    const next = { nodes: nextNodes, edges: nextEdges }
-    if (sameGraph(current, next)) return false
-    setPast((history) => [...history, current].slice(-MAX_HISTORY))
-    setFuture([])
-    presentRef.current = next
-    setGraph(next)
-    return true
+  const apply = useCallback((next) => {
+    ref.current = next
+    setState(next)
   }, [])
+
+  const commit = useCallback((nextNodes, nextEdges = ref.current.graph.edges) => {
+    const current = ref.current
+    const next = { nodes: nextNodes, edges: nextEdges }
+    if (sameGraph(current.graph, next)) return false
+    apply({ graph: next, past: [...current.past, current.graph].slice(-MAX_HISTORY), future: [] })
+    return true
+  }, [apply])
 
   // A drag produces many render frames but should be a single Undo step.
-  const beginTransaction = useCallback(() => presentRef.current, [])
-  const commitTransaction = useCallback((before, nextNodes, nextEdges = presentRef.current.edges) => {
+  const beginTransaction = useCallback(() => ref.current.graph, [])
+  const commitTransaction = useCallback((before, nextNodes, nextEdges = ref.current.graph.edges) => {
+    const current = ref.current
     const next = { nodes: nextNodes, edges: nextEdges }
     if (!before || sameGraph(before, next)) return false
-    setPast((history) => [...history, before].slice(-MAX_HISTORY))
-    setFuture([])
-    presentRef.current = next
-    setGraph(next)
+    apply({ graph: next, past: [...current.past, before].slice(-MAX_HISTORY), future: [] })
     return true
-  }, [])
-  const replacePresent = useCallback((nextNodes, nextEdges = presentRef.current.edges) => {
-    const next = { nodes: nextNodes, edges: nextEdges }
-    presentRef.current = next
-    setGraph(next)
-  }, [])
+  }, [apply])
+
+  const replacePresent = useCallback((nextNodes, nextEdges = ref.current.graph.edges) => {
+    apply({ ...ref.current, graph: { nodes: nextNodes, edges: nextEdges } })
+  }, [apply])
 
   const undo = useCallback(() => {
-    setPast((history) => {
-      if (!history.length) return history
-      const previous = history[history.length - 1]
-      setFuture((redo) => [presentRef.current, ...redo].slice(0, MAX_HISTORY))
-      presentRef.current = previous
-      setGraph(previous)
-      return history.slice(0, -1)
+    const current = ref.current
+    if (!current.past.length) return
+    apply({
+      graph: current.past[current.past.length - 1],
+      past: current.past.slice(0, -1),
+      future: [current.graph, ...current.future].slice(0, MAX_HISTORY),
     })
-  }, [])
+  }, [apply])
 
   const redo = useCallback(() => {
-    setFuture((redo) => {
-      if (!redo.length) return redo
-      const next = redo[0]
-      setPast((history) => [...history, presentRef.current].slice(-MAX_HISTORY))
-      presentRef.current = next
-      setGraph(next)
-      return redo.slice(1)
+    const current = ref.current
+    if (!current.future.length) return
+    apply({
+      graph: current.future[0],
+      past: [...current.past, current.graph].slice(-MAX_HISTORY),
+      future: current.future.slice(1),
     })
-  }, [])
+  }, [apply])
 
-  return { graph, canUndo: past.length > 0, canRedo: future.length > 0, commit, beginTransaction, commitTransaction, replacePresent, undo, redo }
+  return { graph: state.graph, canUndo: state.past.length > 0, canRedo: state.future.length > 0, commit, beginTransaction, commitTransaction, replacePresent, undo, redo }
 }
